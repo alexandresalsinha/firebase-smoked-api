@@ -71,5 +71,48 @@ app.delete("/smoke/:id", async (req, res) => {
     }
 });
 
+// Get entries for the current "day" (9am to 9am)
+app.get("/smoke/today", async (req, res) => {
+    try {
+        const now = new Date();
+        const startTime = new Date(now);
+
+        // If it's before 9am, the "day" started yesterday at 9am
+        if (now.getHours() < 9) {
+            startTime.setDate(startTime.getDate() - 1);
+        }
+
+        startTime.setHours(9, 0, 0, 0);
+
+        const endTime = new Date(startTime);
+        endTime.setDate(endTime.getDate() + 1); // 9am next day (or today if it was early morning)
+
+        // Note: Using a composite index on [timestamp] is required for range queries + ordering
+        const snapshot = await db.collection(COLLECTION_NAME)
+            .where("timestamp", ">=", startTime)
+            .where("timestamp", "<", endTime)
+            .orderBy("timestamp", "desc")
+            .get();
+
+        const results = [];
+        snapshot.forEach(doc => {
+            const data = doc.data();
+            results.push({ id: doc.id, ...data });
+        });
+
+        res.status(200).send({
+            period: {
+                start: startTime.toISOString(),
+                end: endTime.toISOString()
+            },
+            count: results.length,
+            data: results
+        });
+    } catch (error) {
+        console.error("Error getting today's documents: ", error);
+        res.status(500).send({ error: "Internal Server Error" });
+    }
+});
+
 // Expose Express API as a single Cloud Function:
 exports.api = functions.https.onRequest(app);
